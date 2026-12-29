@@ -15,5 +15,9 @@ char stub[16] __attribute__((aligned(16)));
 
 
 static size_t get_class(size_t size){
-     
+     for (size_t i=0; i<size; i++){
+       if (size<= class_size[i])
+         return i;
+     }
+  return NUM_CLASSES;
 }  
