@@ -14,6 +14,7 @@
 #include "node.h"
 #include "dir.h"
 #include "statistics.h"
+#include “allocator.h”
 
 #define BLOCKSIZE 4096
 
