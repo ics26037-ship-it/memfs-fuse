@@ -56,7 +56,7 @@ char * safe_dirname(const char *msg) {
   char *buf = strdup(msg);
   char *dir = dirname(buf);
   char *res = strdup(dir);
-  free(buf);
+  pm_free(buf);
   return res;
 }
 
@@ -64,7 +64,7 @@ char * safe_basename(const char *msg) {
   char *buf = strdup(msg);
   char *nam = basename(buf);
   char *res = strdup(nam);
-  free(buf);
+  pm_free(buf);
   return res;
 }
 
@@ -94,13 +94,13 @@ static int createentry(const char *path, mode_t mode, struct node **node) {
   // Find parent node
   struct node *dir;
   int ret = getnodebypath(dirpath, &the_fs, &dir);
-  free(dirpath);
+  pm_free(dirpath);
   if(!ret) {
     return -errno;
   }
 
   // Create new node
-  *node = malloc(sizeof(struct node));
+  *node = pm_malloc(sizeof(struct node));
   if(!*node) {
     return -ENOMEM;
   }
@@ -110,7 +110,7 @@ static int createentry(const char *path, mode_t mode, struct node **node) {
 
   // Initialize stats
   if(!initstat(*node, mode)) {
-    free(*node);
+    pm_free(*node);
     return -errno;
   }
 
@@ -120,7 +120,7 @@ static int createentry(const char *path, mode_t mode, struct node **node) {
 
   // Add to parent directory
   if(!dir_add_alloc(dir, safe_basename(path), *node, 0)) {
-    free(*node);
+    pm_free(*node);
     return -errno;
   }
 
@@ -197,7 +197,7 @@ static int memfs_readdir(const char *path, void *buf, fuse_fill_dir_t filler, of
     char *parent_path = safe_dirname(path);
     struct node *parent;
     getnodebypath(parent_path, &the_fs, &parent);
-    free(parent_path);
+    pm_free(parent_path);
     filler(buf, "..", &parent->vstat, 0);
   }
 
@@ -255,7 +255,7 @@ static int memfs_unlink(const char *path) {
 
   // Find parent inode
   if(!getnodebypath(dirpath, &the_fs, &dir)) {
-    free(dirpath);
+    pm_free(dirpath);
     return -errno;
   }
 
@@ -265,18 +265,18 @@ static int memfs_unlink(const char *path) {
 
   // Find directory entry in parent
   if(!dir_remove(dir, name)) {
-    free(name);
+    pm_free(name);
     return -errno;
   }
 
-  free(name);
+  pm_free(name);
 
   // If the link count is zero, delete the associated data
   if(node->vstat.st_nlink == 0) {
     if(node->fd_count == 0) {
       // No open file descriptors, we can safely delete the node
       if(node->data) free(node->data);
-      free(node);
+      pm_free(node);
     } else {
       // There are open file descriptors, schedule deletion
       node->delete_on_close = 1;
@@ -308,23 +308,23 @@ static int memfs_rmdir(const char *path) {
 
   // Find parent inode
   if(!getnodebypath(dirpath, &the_fs, &dir)) {
-    free(dirpath);
+    pm_free(dirpath);
     return -errno;
   }
 
-  free(dirpath);
+  pm_free(dirpath);
 
   name = safe_basename(path);
 
   // Find directory entry in parent
   if(!dir_remove(dir, name)) {
-    free(name);
+    pm_free(name);
     return -errno;
   }
 
-  free(name);
+  pm_free(name);
 
-  free(node);
+  pm_free(node);
 
   return 0;
 }
@@ -356,35 +356,35 @@ static int memfs_rename(const char *from, const char *to) {
     return -errno;
   }
 
-  free(fromdir);
+  pm_free(fromdir);
 
   todir = safe_dirname(to);
 
   if(!getnodebypath(todir, &the_fs, &todirnode)) {
-    free(todir);
+    pm_free(todir);
     return -errno;
   }
 
-  free(todir);
+  pm_free(todir);
 
   tonam = safe_basename(to);
 
   // TODO: When replacing, perform the same things as when unlinking
   if(!dir_add_alloc(todirnode, tonam, node, 1)) {
-    free(tonam);
+    pm_free(tonam);
     return -errno;
   }
 
-  free(tonam);
+  pm_free(tonam);
 
   fromnam = safe_basename(from);
 
   if(!dir_remove(fromdirnode, fromnam)) {
-    free(fromnam);
+    pm_free(fromnam);
     return -errno;
   }
 
-  free(fromnam);
+  pm_free(fromnam);
 
   return 0;
 }
@@ -404,16 +404,16 @@ static int memfs_link(const char *from, const char *to) {
     return -errno;
   }
 
-  free(todir);
+  pm_free(todir);
 
   tonam = safe_basename(to);
 
   if(!dir_add_alloc(todirnode, tonam, node, 0)) {
-    free(tonam);
+    pm_free(tonam);
     return -errno;
   }
 
-  free(tonam);
+  pm_free(tonam);
 
   return 0;
 }
@@ -474,23 +474,23 @@ static int memfs_truncate(const char *path, off_t size) {
 
   if(oldblkcnt < newblkcnt) {
     // Allocate additional memory
-    void *newdata = malloc(newblkcnt * BLOCKSIZE);
+    void *newdata = pm_malloc(newblkcnt * BLOCKSIZE);
     if(!newdata) {
       return -ENOMEM;
     }
 
     memcpy(newdata, node->data, node->vstat.st_size);
-    free(node->data);
+    pm_free(node->data);
     node->data = newdata;
   } else if(oldblkcnt > newblkcnt) {
     // Allocate new memory so we can free the unnecessarily large memory
-    void *newdata = malloc(newblkcnt * BLOCKSIZE);
+    void *newdata = pm_malloc(newblkcnt * BLOCKSIZE);
     if(!newdata) {
       return -ENOMEM;
     }
 
     memcpy(newdata, node->data, size);
-    free(node->data);
+    pm_free(node->data);
     node->data = newdata;
   }
 
@@ -524,7 +524,7 @@ static int memfs_open(const char *path, struct fuse_file_info *fi) {
 
   // The "file handle" is a pointer to a struct we use to keep track of the inode and the
   // flags passed to open().
-  struct filehandle *fh = malloc(sizeof(struct filehandle));
+  struct filehandle *fh = pm_malloc(sizeof(struct filehandle));
   fh->node    = node;
   fh->o_flags = fi->flags;
 
@@ -608,7 +608,7 @@ static int memfs_write(const char *path, const char *buf, size_t size, off_t off
 
   if(node->vstat.st_blocks < req_blocks) {
     // Allocate more memory
-    void *newdata = malloc(req_blocks * BLOCKSIZE);
+    void *newdata = pm_malloc(req_blocks * BLOCKSIZE);
     if(!newdata) {
       return -ENOMEM;
     }
@@ -616,7 +616,7 @@ static int memfs_write(const char *path, const char *buf, size_t size, off_t off
     // Copy old contents
     if(node->data != NULL) {
       memcpy(newdata, node->data, node->vstat.st_size);
-      free(node->data);
+      pm_free(node->data);
     }
 
     // Update allocation information
@@ -650,12 +650,12 @@ static int memfs_release(const char *path, struct fuse_file_info *fi) {
       if(fh->node->data) free(fh->node->data);
       rwmutex_write_unlock(&node->node_lock);
       rwmutex_destroy(&node->node_lock);
-      free(fh->node);
+      pm_free(fh->node);
     }
   }
   rwmutex_write_unlock(&node->node_lock);
   // Free "file handle"
-  free(fh);
+  pm_free(fh);
 
   return 0;
 }
@@ -688,7 +688,7 @@ static struct fuse_operations memfs_oper = {
 
 int main(int argc, char *argv[]) {
   // Initialize root directory
-  struct node *root = malloc(sizeof(struct node));
+  struct node *root = pm_malloc(sizeof(struct node));
 
   
   rwmutex_init(&the_fs.dir_lock);
